@@ -7,7 +7,21 @@
 فقط کتابخانه استاندارد پایتون؛ long polling.
 """
 import json, os, time, re, html, datetime, hashlib, hmac, urllib.request, urllib.parse, itertools, collections
+from flask import Flask
+import threading
 
+app = Flask(__name__)
+
+@app.route('/')
+def home():
+    return 'OK'
+
+def run_server():
+
+    port = int(os.environ.get('PORT', 10000))
+    app.run(host='0.0.0.0', port=port)
+
+threading.Thread(target=run_server, daemon=True).start()
 BASE = os.path.dirname(os.path.abspath(__file__))
 ENV = {}
 with open(os.path.join(BASE, ".env")) as f:
