@@ -170,7 +170,8 @@ threading.Thread(target=maintenance_job, daemon=True).start()
 
 USERS_F = os.path.join(BASE, "users.json")
 
-CITIES = ["برلین", "هامبورگ", "مونیخ", "فرانکفورت", "کلن", "دوسلدورف",
+CITIES = ["🇩🇪 کل آلمان", "🇮🇷 کل ایران",
+          "برلین", "هامبورگ", "مونیخ", "فرانکفورت", "کلن", "دوسلدورف",
           "هانوفر", "اشتوتگارت", "نوردرشتت", "اسن", "دورتموند", "لایپزیگ"]
 CATEGORIES = ["🏠 اجاره خانه", "🏡 خرید خانه", "🏘 خرید ویلا",
               "🏪 مغازه", "🌳 باغ و زمین", "📦 انباری",
@@ -847,6 +848,8 @@ def auto_check(ad):
     reasons = []
     title = (ad.get("title") or ad.get("model") or "").strip()
     desc = (ad.get("desc") or "").strip()
+    if ad.get("city") == "🇮🇷 کل ایران" and not desc:
+        reasons.append("برای «کل ایران» نوشتن توضیحات با اسم شهر لازمه.")
     if not (ad.get("price") or "").strip():
         reasons.append("قیمت وارد نشده است.")
     if not ad.get("model") and not (ad.get("area") or "").strip():
@@ -1319,6 +1322,11 @@ def send_category_card(chat_id, category, sess=None):
 def ask_question(chat_id, sess, msg_id=None):
     key, qtext = questions_for(sess["data"].get("category"), sess["data"].get("ptype"))[sess["step"]]
     markup = kb([[("⏭ توضیح ندارم", "skip_desc")]]) if key == "desc" else None
+    if key == "desc" and sess["data"].get("city") == "🇮🇷 کل ایران":
+        # قانون ماهان: برای «کل ایران» اسم شهر باید توی توضیحات بیاد؛ پس توضیح اجباریه.
+        qtext = ("📝 آخر کار: توضیحات آگهی رو بنویس و <b>حتماً اسم شهرت رو توش بیار</b> "
+                 "(چون «کل ایران» رو انتخاب کردی، اسم شهرت باید توی توضیحات باشه):")
+        markup = None
     if msg_id:
         edit(chat_id, msg_id, qtext, markup)
     else:
