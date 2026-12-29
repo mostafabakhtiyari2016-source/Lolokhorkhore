@@ -151,6 +151,32 @@ def run_daily_maintenance():
                      kb([[("✅ فروخته شد / اجاره رفت — بستن آگهی", f"sold:{code}")]]))
     if changed:
         save(PUBLISHED_F, published)
+    # آمار هفتگی برای مالک: دوشنبه‌ها، هفته گذشته رو خلاصه می‌فرسته.
+    try:
+        if datetime.date.today().weekday() == 0:
+            mst = load(MAINT_F, {})
+            wk = datetime.date.today().strftime("%G-W%V")
+            if mst.get("stats_week") != wk:
+                mst["stats_week"] = wk
+                save(MAINT_F, mst)
+                oid = load_settings().get("owner_id")
+                if oid:
+                    week_ago = now - 7 * 86400
+                    fresh = [a for a in published if int(a.get("ts") or 0) >= week_ago]
+                    active = sum(1 for a in published if a.get("status") == "published")
+                    closed = sum(1 for a in published if a.get("status") == "sold")
+                    top = "—"
+                    if fresh:
+                        from collections import Counter
+                        top = Counter(a.get("city") or "؟" for a in fresh).most_common(1)[0][0]
+                    send(int(oid),
+                         "📊 <b>آمار هفتگی لولو خرخره</b>\n\n"
+                         f"🆕 آگهی‌های هفته گذشته: <b>{len(fresh)}</b>\n"
+                         f"✅ آگهی‌های فعال الان: <b>{active}</b>\n"
+                         f"🔒 آگهی‌های بسته‌شده (کل): <b>{closed}</b>\n"
+                         f"🏙 پرآگهی‌ترین شهر هفته: <b>{esc(top)}</b>")
+    except Exception:
+        pass
 
 def maintenance_job():
     time.sleep(180)
@@ -1254,6 +1280,7 @@ def goto_city_choice(state, chat_id, msg_id=None):
     state["sessions"][str(chat_id)] = sess
     rows = [[(c, f"city:{c}")] for c in CITIES]
     rows.append([("✍️ شهر دیگر", "city:other")])
+    rows.append([("🔍 جست‌وجوی آگهی", "search:start")])
     rows.append([("📋 آگهی‌های من", "myads")])
     rows.append([("🆘 پشتیبانی", "support:start")])
     text = ("سلام 👋 به ربات آگهی <b>کار و زندگی در آلمان</b> خوش اومدی.\n"
@@ -1497,6 +1524,46 @@ def handle_callback(state, cq):
     elif data == "support:cancel":
         state["sessions"].pop(str(chat_id), None)
         edit(chat_id, msg_id, "❌ لغو شد. برای ثبت آگهی روی /start بزن. 🌿")
+    elif data == "search:start":
+        rows = [[(c, f"scity:{c}")] for c in CITIES]
+        rows.append([("❌ لغو", "search:cancel")])
+        edit(chat_id, msg_id, "🔍 <b>جست‌وجوی آگهی</b>\nاول شهر رو انتخاب کن:", kb(rows))
+    elif data == "search:cancel":
+        state["sessions"].pop(str(chat_id), None)
+        edit(chat_id, msg_id, "❌ لغو شد. برای شروع دوباره روی /start بزن. 🌿")
+    elif data.startswith("scity:"):
+        scity = data[6:]
+        state["sessions"][str(chat_id)] = {"stage": "search_cat", "search_city": scity}
+        rows = [[(c, f"scat:{i}")] for i, c in enumerate(CATEGORIES)]
+        rows.append([("❌ لغو", "search:cancel")])
+        edit(chat_id, msg_id, f"🔍 شهر: <b>{esc(scity)}</b>\nحالا دسته رو انتخاب کن:", kb(rows))
+    elif data.startswith("scat:"):
+        sess = state["sessions"].get(str(chat_id)) or {}
+        scity = sess.get("search_city") or ""
+        try:
+            scat = CATEGORIES[int(data[5:])]
+        except Exception:
+            scat = ""
+        state["sessions"].pop(str(chat_id), None)
+        found = [a for a in load(PUBLISHED_F, [])
+                 if a.get("status") == "published" and a.get("city") == scity
+                 and a.get("category") == scat]
+        found = found[-10:][::-1]
+        if not found:
+            edit(chat_id, msg_id,
+                 f"🔍 برای <b>{esc(scat)}</b> در <b>{esc(scity)}</b> فعلاً آگهی فعالی نیست.\n"
+                 "می‌تونی توی گروه بگردی یا بعداً دوباره سر بزنی. 🌿")
+        else:
+            lines = [f"🔍 <b>{esc(scat)}</b> در <b>{esc(scity)}</b> — {len(found)} آگهی فعال:\n"]
+            rows = []
+            for a in found:
+                extra = a.get("price") or ""
+                lines.append(f"🔖 <b>{esc(a.get('code') or '')}</b> — {esc(a.get('area') or a.get('model') or '')} {esc(extra)}")
+                mid = a.get("group_msg_id")
+                if mid:
+                    rows.append([(f"👁 دیدن آگهی {a.get('code')}", f"url:https://t.me/KarVaZendegiAlman/{mid}")])
+            lines.append("\nبرای دیدن هر آگهی دکمه‌ش رو بزن.")
+            edit(chat_id, msg_id, "\n".join(lines), kb(rows) if rows else None)
     elif data == "myads":
         mine = [a for a in load(PUBLISHED_F, [])
                 if a.get("user_id") == chat_id and a.get("status") == "published"]
