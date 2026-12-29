@@ -1,0 +1,11 @@
+{
+ "owner_id": 6256854836,
+ "pin": {
+  "salt": "ca36d162849526a5cbb4b802f87ca618",
+  "iter": 120000,
+  "hash": "07b60089db4e6e19bd7e5c6a0c182759c7626c4c883b2792f632599bc6349d92"
+ },
+ "pin_fails": 0,
+ "pin_lock_until": 0,
+ "pin_session_until": 0
+}

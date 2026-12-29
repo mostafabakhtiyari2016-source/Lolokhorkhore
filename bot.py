@@ -34,6 +34,17 @@ def keep_awake():
             pass
 
 threading.Thread(target=keep_awake, daemon=True).start()
+
+# ——— اجرای پشتیبان لولو در همان سرویس (فقط وقتی توکنش در محیط هست) ———
+# اگه POSHTIBAN_TOKEN تنظیم نشده باشه، پشتیبان اصلاً وارد نمی‌شه. هر خطایی
+# در بالا اومدن پشتیبان فقط یک خط لاگ می‌شه و هرگز لولو رو نمی‌خوابونه.
+if os.environ.get("POSHTIBAN_TOKEN"):
+    try:
+        import poshtiban as _poshtiban
+        threading.Thread(target=_poshtiban.main, daemon=True).start()
+        print("poshtiban started alongside lulu", flush=True)
+    except Exception as e:
+        print("poshtiban failed to start:", e, flush=True)
 BASE = os.path.dirname(os.path.abspath(__file__))
 ENV = os.environ
 
@@ -112,9 +123,15 @@ SETTINGS_F = os.path.join(BASE, "settings.json")
 OWNER_USERNAME = "Vahid868757"
 
 # ——— ربات «پشتیبان لولو» (برای نجات دوطرفه رمز؛ فقط فایل‌های داده‌اش) ———
-POSHTIBAN_DIR = os.path.normpath(os.path.join(BASE, "..", "poshtiban"))
-POSHTIBAN_SETTINGS_F = os.path.join(POSHTIBAN_DIR, "settings.json")
-POSHTIBAN_BOT_LOG = os.path.join(POSHTIBAN_DIR, "bot.log")
+if os.path.exists(os.path.join(BASE, "poshtiban_settings.json")):
+    # چیدمان ترکیبی (رندر): فایل‌های پشتیبان کنار خود لولو، با پیشوند poshtiban_
+    POSHTIBAN_DIR = BASE
+    POSHTIBAN_SETTINGS_F = os.path.join(BASE, "poshtiban_settings.json")
+    POSHTIBAN_BOT_LOG = os.path.join(BASE, "poshtiban_bot.log")
+else:
+    POSHTIBAN_DIR = os.path.normpath(os.path.join(BASE, "..", "poshtiban"))
+    POSHTIBAN_SETTINGS_F = os.path.join(POSHTIBAN_DIR, "settings.json")
+    POSHTIBAN_BOT_LOG = os.path.join(POSHTIBAN_DIR, "bot.log")
 
 # ——— کلمات ممنوع (قابل ویرایش) ———
 BANNED_WORDS = [
