@@ -1,0 +1,21 @@
+{
+ "owner_id": 6256854836,
+ "auto_publish": true,
+ "blacklist": [],
+ "groups": [
+  {
+   "chat_id": -1005705129030,
+   "username": "KarVaZendegiAlman",
+   "title": "کار و زندگی در آلمان",
+   "active": true
+  }
+ ],
+ "pin": {
+  "salt": "30a8f5d3f4ddfe10005ad99beabb5b60",
+  "iter": 120000,
+  "hash": "53a5b26d1f0d002a449e151235987a721382295d06c3725f42ba62fa09492ab3"
+ },
+ "pin_fails": 0,
+ "pin_lock_until": 0,
+ "pin_session_until": 0
+}
