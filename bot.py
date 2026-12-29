@@ -1126,8 +1126,10 @@ def goto_city_choice(state, chat_id, msg_id=None):
     state["sessions"][str(chat_id)] = sess
     rows = [[(c, f"city:{c}")] for c in CITIES]
     rows.append([("✍️ شهر دیگر", "city:other")])
+    rows.append([("🆘 پشتیبانی", "support:start")])
     text = ("سلام 👋 به ربات آگهی <b>کار و زندگی در آلمان</b> خوش اومدی.\n"
-            "اینجا می‌تونی آگهی کار، مسکن و خرید و فروش ثبت کنی. آگهی‌ات بعد از بررسی، با یه کد داخل گروه منتشر می‌شه.\n\n"
+            "اینجا می‌تونی آگهی کار، مسکن و خرید و فروش ثبت کنی. آگهی‌ات بعد از بررسی، با یه کد داخل گروه منتشر می‌شه.\n"
+            "اگه کاری با مدیریت داری، دکمه «🆘 پشتیبانی» رو بزن.\n\n"
             "اول <b>شهر</b> رو انتخاب کن:")
     if msg_id:
         edit(chat_id, msg_id, text, kb(rows))
@@ -1272,6 +1274,9 @@ def do_back(state, chat_id, sess, msg_id=None):
         ask_question(chat_id, sess)
     elif st == "summary":
         ask_media(chat_id, sess)
+    elif st == "support_text":
+        state["sessions"].pop(str(chat_id), None)
+        show("❌ پیام پشتیبانی لغو شد. برای ثبت آگهی روی /start بزن. 🌿", None)
 
 def handle_callback(state, cq):
     if flood_blocked((cq.get("from") or {}).get("id")):
@@ -1345,6 +1350,14 @@ def handle_callback(state, cq):
             sess["stage"] = "form"
             sess["step"] = 0
             ask_question(chat_id, sess)
+    elif data == "support:start":
+        state["sessions"][str(chat_id)] = {"stage": "support_text", "data": {}}
+        edit(chat_id, msg_id,
+             "🆘 <b>پشتیبانی</b>\n\nپیامت رو همین‌جا بنویس و بفرست؛ مستقیم و <b>خصوصی</b> می‌رسه دست مدیریت و خونده می‌شه.\nاگه منصرف شدی، دکمه «❌ لغو» یا «↩️ برگشت به عقب» رو بزن.",
+             kb([[("❌ لغو", "support:cancel")]]))
+    elif data == "support:cancel":
+        state["sessions"].pop(str(chat_id), None)
+        edit(chat_id, msg_id, "❌ لغو شد. برای ثبت آگهی روی /start بزن. 🌿")
     elif data == "back":
         do_back(state, chat_id, sess, msg_id)
     elif data.startswith("ptype:"):
@@ -1644,6 +1657,24 @@ def handle_message(state, msg):
         return
     if sess.get("stage") == "pick_group":
         start_flow(state, chat_id, user_id=msg["from"]["id"])
+        return
+    if sess.get("stage") == "support_text":
+        # پیام پشتیبانی عضو: خصوصی برای مالک فوروارد می‌شه و فرستنده تأیید می‌گیره.
+        if is_owner_sender(msg.get("from"), msg):
+            state["sessions"].pop(str(chat_id), None)
+            send(chat_id, "این بخش برای پیام اعضای گروه به شماست ماهان جان 🌿")
+            return
+        if not text:
+            send(chat_id, "🆘 پیامت رو به صورت متن بنویس و بفرست:")
+            return
+        oid = load_settings().get("owner_id")
+        u = msg.get("from") or {}
+        name = esc(u.get("first_name") or "کاربر")
+        uname = ("@" + u["username"]) if u.get("username") else "—"
+        if oid:
+            send(int(oid), f"🆘 <b>پیام پشتیبانی تازه</b>\nاز طرف: <a href=\"tg://user?id={u.get('id')}\">{name}</a> ({uname})\n\n{esc(text)}")
+        state["sessions"].pop(str(chat_id), None)
+        send(chat_id, "✅ پیامت رسید دست مدیریت. ممنون 🙏\nبرای ثبت آگهی روی /start بزن. 🌿")
         return
     if sess["stage"] == "city_text":
         sess["data"]["city"] = text.strip()
