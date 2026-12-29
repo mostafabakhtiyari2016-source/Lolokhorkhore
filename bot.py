@@ -858,6 +858,8 @@ def publish_ad(ad):
     save(PUBLISHED_F, published)
     pending = load(PENDING_F, [])
     save(PENDING_F, [a for a in pending if a.get("code") != code])
+    if str(target) == str(GROUP_CHAT_ID):
+        refresh_group_banner()
     try:
         send(ad["user_id"],
              f"🎉 آگهی‌ات با کد <b>{code}</b> در گروه منتشر شد!\n{link}\n\n"
@@ -868,6 +870,27 @@ def publish_ad(ad):
     except Exception:
         pass
     return True, link
+
+def refresh_group_banner():
+    """بنر «گذاشتن فرم آگهی» همیشه آخرین پیام گروه کار و زندگی می‌مونه
+    (قانون ماهان 2026-12-29): نسخه قبلی پاک و یه نسخه تازه فرستاده می‌شه
+    تا آگهی‌های تازه بالای بنر بشینن. عمداً پین نمی‌شه، چون تلگرام بعد از
+    هر پین یه پیام سیستمی می‌فرسته و بنر دیگه آخرین پیام نمی‌مونه."""
+    try:
+        s = load_settings()
+        old = int(s.get("banner_msg_id") or 61)
+        res = api("copyMessage", chat_id=GROUP_CHAT_ID, from_chat_id=GROUP_CHAT_ID,
+                  message_id=old,
+                  reply_markup=kb([[("گذاشتن فرم آگهی", "url:https://t.me/KarVaZendegiBot")]]))
+        if res.get("ok"):
+            s["banner_msg_id"] = int(res["result"]["message_id"])
+            save_settings(s)
+            try:
+                api("deleteMessage", chat_id=GROUP_CHAT_ID, message_id=old)
+            except Exception:
+                pass
+    except Exception:
+        pass
 
 def auto_check(ad):
     """بررسی خودکار آگهی؛ لیست دلیل‌های نگه‌داشتن برمی‌گردونه (خالی = قبول)."""
@@ -1231,9 +1254,11 @@ def kb(rows):
     return {"inline_keyboard": [[btn(t, d) for t, d in row] for row in rows]}
 
 BACK_TEXT = "↩️ برگشت به عقب"
+NEWAD_TEXT = "➕ ثبت آگهی تازه"
 
 def back_keyboard():
-    return {"keyboard": [[{"text": BACK_TEXT, "style": "danger"}]],
+    return {"keyboard": [[{"text": NEWAD_TEXT, "style": "primary"}],
+                         [{"text": BACK_TEXT, "style": "danger"}]],
             "resize_keyboard": True, "is_persistent": True}
 
 GROUP_CHAT_ID = -1005705129030
@@ -1293,7 +1318,7 @@ def goto_city_choice(state, chat_id, msg_id=None):
         send(chat_id, text, kb(rows))
     if not sess.get("_kb"):
         sess["_kb"] = True
-        send(chat_id, "⌨️ دکمه قرمز «↩️ برگشت به عقب» پایین صفحه ثابته؛ هرجا اشتباه زدی بزنش تا یه قدم برگردی.", back_keyboard())
+        send(chat_id, "⌨️ پایین صفحه دو دکمه ثابته: «➕ ثبت آگهی تازه» برای شروع یه آگهی جدید و دکمه قرمز «↩️ برگشت به عقب» برای یه قدم برگشتن.", back_keyboard())
 
 def begin_with_group(state, chat_id, g, msg_id=None, user_id=None):
     """شروع جریان برای یک گروه مشخص: دروازه عضویت همان گروه، بعد انتخاب شهر."""
@@ -1524,6 +1549,8 @@ def handle_callback(state, cq):
     elif data == "support:cancel":
         state["sessions"].pop(str(chat_id), None)
         edit(chat_id, msg_id, "❌ لغو شد. برای ثبت آگهی روی /start بزن. 🌿")
+    elif data == "newad":
+        start_flow(state, chat_id, msg_id, user_id=(cq.get("from") or {}).get("id"))
     elif data == "search:start":
         rows = [[(c, f"scity:{c}")] for c in CITIES]
         rows.append([("❌ لغو", "search:cancel")])
@@ -1671,11 +1698,14 @@ def handle_callback(state, cq):
                 else:
                     edit(chat_id, msg_id,
                          "⛔️ <b>این آگهی تکراریه.</b>\n\n"
-                         "همین آگهی همین حالا توی صف بررسیه و دوباره نمی‌شه ثبتش کرد. "
-                         "نتیجه بررسیش رو همینجا بهت خبر می‌دم. 🌿")
+                         "همین آگهی با همین مشخصات قبلاً ثبت شده و دوباره نمی‌شه گذاشتش. "
+                         "اگه اون آگهی بسته بشه، می‌تونی دوباره ثبتش کنی. 🌿")
                 return
+            # قانون ماهان (2026-12-29): تصمیم با خود رباته؛ مالک درگیر تأیید و
+            # رد و بلاک نمی‌شه. تمیز بود فوری منتشر می‌شه؛ ایراد داشت خودکار
+            # رد می‌شه و دلیلش فقط به خود آگهی‌گذار گفته می‌شه، نه به مالک.
             reasons = auto_check(ad)
-            if not reasons and load_settings().get("auto_publish", True):
+            if not reasons:
                 ok, link = publish_ad(ad)
                 if ok:
                     edit(chat_id, msg_id,
@@ -1683,21 +1713,20 @@ def handle_callback(state, cq):
                          f"🔖 کد آگهی: <b>{code}</b>\n"
                          f"🆔 شناسه تو: <b>{member_id}</b>\n"
                          f"🔗 {link}\n\n"
-                         "این کد و شناسه رو برای پیگیری یا بستن آگهی نگه دار. 🌿")
+                         "این کد و شناسه رو برای پیگیری یا بستن آگهی نگه دار. 🌿",
+                         kb([[("➕ ثبت آگهی تازه", "newad")]]))
                     return
-                reasons = ["خطای فنی هنگام انتشار؛ برای بررسی دستی نگه داشته شد."]
-            elif not reasons:
-                reasons = ["انتشار خودکار خاموش است؛ منتظر تأیید مدیریت."]
-            ad["hold_reasons"] = reasons
-            pending = load(PENDING_F, [])
-            pending.append(ad)
-            save(PENDING_F, pending)
-            notify_owner_pending(ad, reasons)
+                edit(chat_id, msg_id,
+                     "⚠️ موقع انتشار یه خطای فنی پیش اومد و آگهی‌ات ثبت نشد.\n"
+                     "چند دقیقه دیگه با دکمه «➕ ثبت آگهی تازه» دوباره امتحان کن. 🌿",
+                     kb([[("➕ ثبت آگهی تازه", "newad")]]))
+                return
+            why = "\n".join(f"• {esc(r)}" for r in reasons)
             edit(chat_id, msg_id,
-                 f"🕐 آگهی‌ات ثبت شد و در صف بررسیه.\n\n"
-                 f"🔖 کد آگهی: <b>{code}</b>\n"
-                 f"🆔 شناسه تو: <b>{member_id}</b>\n\n"
-                 "مدیریت بررسیش می‌کنه و نتیجه رو همینجا بهت خبر می‌دم. 🌿")
+                 f"❌ آگهی‌ات منتشر نشد، چون:\n\n{why}\n\n"
+                 "اصلاحش کن و دوباره ثبت کن؛ دکمه «➕ ثبت آگهی تازه» پایین صفحه هم همیشه هست. 🌿",
+                 kb([[("➕ ثبت آگهی تازه", "newad")]]))
+            return
     elif data.startswith("sold:"):
         code = data[5:]
         published = load(PUBLISHED_F, [])
@@ -1838,11 +1867,23 @@ def handle_message(state, msg):
                     send(chat["id"], WELCOME_GENERIC)
             else:
                 send(chat["id"], "جهت گذاشتن آگهی و تبلیغات وارد این آیدی شوید 👇\n@KarVaZendegiBot")
+        if int(chat["id"]) == GROUP_CHAT_ID:
+            # بنر فرم همیشه آخرین پیام گروه می‌مونه؛ پیام‌های خود ربات
+            # (از جمله کپی بنر) این رو دوباره صدا نمی‌زنن تا حلقه نشه.
+            try:
+                bot_uid = int((os.environ.get("BOT_TOKEN") or "0").split(":")[0])
+            except Exception:
+                bot_uid = 0
+            if int((msg.get("from") or {}).get("id") or 0) != bot_uid:
+                refresh_group_banner()
         return
     chat_id = chat["id"]
     sess = state["sessions"].get(str(chat_id))
     if text.strip() == BACK_TEXT:
         do_back(state, chat_id, sess)
+        return
+    if text.strip() == NEWAD_TEXT:
+        start_flow(state, chat_id, user_id=msg["from"]["id"])
         return
     if cmd.startswith("/") and is_owner_sender(msg.get("from"), msg):
         # هر دستور تازه مالک، جریان نیمه‌کاره PIN رو لغو می‌کنه (خود /setpin از نو شروع می‌کنه).
