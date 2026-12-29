@@ -59,6 +59,115 @@ except Exception:
 STATE_F = os.path.join(BASE, "state.json")
 PENDING_F = os.path.join(BASE, "pending.json")
 PUBLISHED_F = os.path.join(BASE, "published.json")
+
+# ——— نگهداری روزانه آگهی‌ها: یادآوری ۷ روزه، هشدار تمدید ۲۷ روزه، بستن خودکار ۳۰ روزه ———
+MAINT_F = os.path.join(BASE, "maintenance.json")
+
+def apply_close_to_group(ad):
+    """بستن آگهی روی پیام گروه: تماس برداشته و «از دسترس خارج شد» نوشته می‌شه
+    و راه تماس فقط خصوصی برای مالک می‌ره. خود رکورد باید قبلش ذخیره شده باشه."""
+    code = ad.get("code")
+    base = ad.get("text") or ""
+    base = re.sub(r"📞 تماس: .+", "📞 تماس:\n🔴 <b>از دسترس خارج شد</b>", base)
+    base = re.sub(r"🆔 شناسه آگهی‌دهنده:.*\n?", "", base)
+    new_text = base
+    gtarget = ad.get("group_chat_id") or GROUP_CHAT_ID
+    photos = ad.get("photos") or ([ad["photo"]] if ad.get("photo") else [])
+    done = False
+    if photos:
+        try:
+            raw = download_file(photos[0])
+            if raw:
+                gif = stamp_gif_bytes(raw)
+                res = api_upload("editMessageMedia",
+                                 {"chat_id": gtarget, "message_id": ad.get("group_msg_id"),
+                                  "media": {"type": "animation", "media": "attach://stamp",
+                                            "caption": new_text, "parse_mode": "HTML"}},
+                                 "stamp", "stamped.gif", gif)
+                done = bool(res.get("ok"))
+            if raw and not done:
+                stamped = stamp_photo_bytes(raw)
+                res = api_upload("editMessageMedia",
+                                 {"chat_id": gtarget, "message_id": ad.get("group_msg_id"),
+                                  "media": {"type": "photo", "media": "attach://stamp",
+                                            "caption": new_text, "parse_mode": "HTML"}},
+                                 "stamp", "stamped.jpg", stamped)
+                done = bool(res.get("ok"))
+        except Exception:
+            done = False
+    if not done:
+        try:
+            if ad.get("has_photo") or ad.get("video"):
+                api("editMessageCaption", chat_id=gtarget,
+                    message_id=ad.get("group_msg_id"), caption=new_text,
+                    parse_mode="HTML")
+            else:
+                api("editMessageText", chat_id=gtarget,
+                    message_id=ad.get("group_msg_id"), text=new_text,
+                    parse_mode="HTML", disable_web_page_preview=True)
+        except Exception:
+            pass
+    oid = load_settings().get("owner_id")
+    uid = ad.get("user_id")
+    if oid and (not uid or int(oid) != int(uid)):
+        contact = ad.get("contact") or "—"
+        send(oid, f"🔒 آگهی <b>{esc(code or '')}</b> بسته شد (از دسترس خارج شد).\n"
+                  f"راه تماس آگهی‌دهنده (فقط برای تو): {esc(contact)}\n"
+                  f"شناسه آگهی‌دهنده: {esc(ad.get('member_id') or '—')}")
+
+def run_daily_maintenance():
+    now = int(time.time())
+    published = load(PUBLISHED_F, [])
+    changed = False
+    for ad in published:
+        if ad.get("status") != "published":
+            continue
+        uid = ad.get("user_id")
+        code = ad.get("code")
+        base_ts = int(ad.get("expire_base") or ad.get("ts") or now)
+        age = now - base_ts
+        if age >= 30 * 86400:
+            ad["status"] = "sold"
+            changed = True
+            save(PUBLISHED_F, published)
+            apply_close_to_group(ad)
+            if uid:
+                send(uid, f"⏰ آگهی‌ت با کد <b>{esc(code or '')}</b> سی روزش تموم شد و خودکار بسته شد تا گروه تازه بمونه.\n"
+                          "اگه هنوز بهش نیاز داری، می‌تونی دوباره ثبتش کنی. 🌿")
+        elif age >= 27 * 86400 and not ad.get("warned27"):
+            ad["warned27"] = True
+            changed = True
+            if uid:
+                send(uid, f"⏰ آگهی‌ت با کد <b>{esc(code or '')}</b> سه روز دیگه خودکار بسته می‌شه.\n"
+                          "اگه هنوز فروش یا اجاره نرفته، دکمه تمدید رو بزن تا ۳۰ روز دیگه بمونه؛ اگه تموم شده، دکمه بستن رو بزن.",
+                     kb([[("♻️ تمدید ۳۰ روز دیگه", f"renew:{code}")],
+                         [("🔒 بستن آگهی", f"sold:{code}")]]))
+        elif now - int(ad.get("ts") or now) >= 7 * 86400 and not ad.get("reminded7"):
+            ad["reminded7"] = True
+            changed = True
+            if uid:
+                send(uid, f"🌿 آگهی‌ت با کد <b>{esc(code or '')}</b> یه هفته‌ست توی گروهه.\n"
+                          "اگه فروخته یا اجاره رفته، دکمه زیر رو بزن تا بسته بشه و شماره و آیدیت از روش برداشته بشه.",
+                     kb([[("✅ فروخته شد / اجاره رفت — بستن آگهی", f"sold:{code}")]]))
+    if changed:
+        save(PUBLISHED_F, published)
+
+def maintenance_job():
+    time.sleep(180)
+    while True:
+        try:
+            st = load(MAINT_F, {})
+            today = datetime.date.today().isoformat()
+            if st.get("last_day") != today:
+                st["last_day"] = today
+                save(MAINT_F, st)
+                run_daily_maintenance()
+        except Exception:
+            pass
+        time.sleep(3600)
+
+threading.Thread(target=maintenance_job, daemon=True).start()
+
 USERS_F = os.path.join(BASE, "users.json")
 
 CITIES = ["برلین", "هامبورگ", "مونیخ", "فرانکفورت", "کلن", "دوسلدورف",
@@ -1142,6 +1251,7 @@ def goto_city_choice(state, chat_id, msg_id=None):
     state["sessions"][str(chat_id)] = sess
     rows = [[(c, f"city:{c}")] for c in CITIES]
     rows.append([("✍️ شهر دیگر", "city:other")])
+    rows.append([("📋 آگهی‌های من", "myads")])
     rows.append([("🆘 پشتیبانی", "support:start")])
     text = ("سلام 👋 به ربات آگهی <b>کار و زندگی در آلمان</b> خوش اومدی.\n"
             "اینجا می‌تونی آگهی کار، مسکن و خرید و فروش ثبت کنی. آگهی‌ات بعد از بررسی، با یه کد داخل گروه منتشر می‌شه.\n"
@@ -1379,6 +1489,31 @@ def handle_callback(state, cq):
     elif data == "support:cancel":
         state["sessions"].pop(str(chat_id), None)
         edit(chat_id, msg_id, "❌ لغو شد. برای ثبت آگهی روی /start بزن. 🌿")
+    elif data == "myads":
+        mine = [a for a in load(PUBLISHED_F, [])
+                if a.get("user_id") == chat_id and a.get("status") == "published"]
+        if not mine:
+            edit(chat_id, msg_id, "📋 الان آگهی فعالی نداری.\nبرای ثبت آگهی تازه روی /start بزن. 🌿")
+        else:
+            lines = ["📋 <b>آگهی‌های فعال تو:</b>\n"]
+            rows = []
+            for a in mine[-10:]:
+                lines.append(f"🔖 <b>{esc(a.get('code') or '')}</b> — {esc(a.get('category') or '')}، {esc(a.get('city') or '')}")
+                rows.append([(f"🔒 بستن {a.get('code')}", f"sold:{a.get('code')}")])
+            lines.append("\nهر کدوم فروخته یا اجاره رفت، دکمه بستنش رو بزن تا شماره و آیدیت از روش برداشته بشه.")
+            edit(chat_id, msg_id, "\n".join(lines), kb(rows))
+    elif data.startswith("renew:"):
+        code = data[6:]
+        published = load(PUBLISHED_F, [])
+        ad = next((a for a in published if a.get("code") == code
+                   and a.get("user_id") == chat_id), None)
+        if ad and ad.get("status") == "published":
+            ad["expire_base"] = int(time.time())
+            ad["warned27"] = False
+            save(PUBLISHED_F, published)
+            edit(chat_id, msg_id, f"♻️ آگهی‌ت با کد <b>{code}</b> برای ۳۰ روز دیگه تمدید شد. 🌿")
+        else:
+            edit(chat_id, msg_id, "این آگهی دیگه فعال نیست.")
     elif data == "back":
         do_back(state, chat_id, sess, msg_id)
     elif data.startswith("ptype:"):
