@@ -1241,6 +1241,118 @@ def back_keyboard():
 GROUP_CHAT_ID = -1005705129030
 GROUP_LINK = "https://t.me/KarVaZendegiAlman"
 
+# ——— دروازه خانواده: گروه مادر «کار و زندگی در آلمان» ———
+# تصمیم ماهان (اصلاحیه 2026-12-29 ساعت 23:15): همه گروه‌ها و کانال‌های او
+# یه خانواده‌ان و گروه «کار و زندگی در آلمان» (@KarVaZendegiAlman) گروه
+# مادر این خانواده‌ست — نه کانال تبلیغات. هر کسی وارد گروه‌های دروازه‌دار
+# می‌شه، برای پیام گذاشتن باید عضو گروه مادر هم باشه. لولو عضو تازه رو تا
+# وقتی عضو گروه مادر نشده ساکت (mute) نگه می‌داره و با یه اطلاعیه دوستانه
+# و دکمه «✅ عضو شدم» راهنماییش می‌کنه. همه فراخوانی‌های محدود/آزاد کردن
+# داخل try/except با لاگه تا اگه لولو هنوز توی گروهی ادمین نشده بود، ربات
+# کرش نکنه و جریان آگهی‌ها سالم بمونه. لولو توی گروه مادر ادمینه، پس
+# چک عضویت اون‌جا همیشه کار می‌کنه.
+MOTHER_CHAT = GROUP_CHAT_ID   # -1005705129030 — @KarVaZendegiAlman
+MOTHER_LINK = GROUP_LINK      # https://t.me/KarVaZendegiAlman
+GATED_GROUPS = {
+    -1002060712544,   # @Hamsarrr — دوستیابی و ازدواج
+    -1001977851975,   # @Hamburgiraniha — اطلاعات هامبورگ
+}
+_GATE_NO_SEND = {
+    "can_send_messages": False, "can_send_audios": False,
+    "can_send_documents": False, "can_send_photos": False,
+    "can_send_videos": False, "can_send_video_notes": False,
+    "can_send_voice_notes": False, "can_send_polls": False,
+    "can_send_other_messages": False, "can_add_web_page_previews": False,
+}
+_gate_notice_ts = {}   # (chat_id, user_id) -> زمان آخرین اطلاعیه (سقف ۱ ساعت برای چک پیام‌ها)
+_gate_notices = {}     # (chat_id, user_id) -> message_id اطلاعیه
+
+def _is_mother_member(user_id):
+    """عضویت در گروه مادر؛ restricted با is_member هم عضو حساب می‌شه.
+    روی خطای API True برمی‌گرده تا کسی اشتباهی قفل نشه — هم‌سبک
+    is_group_member."""
+    try:
+        r = api("getChatMember", chat_id=MOTHER_CHAT, user_id=user_id)
+        res = r.get("result") or {}
+        if res.get("status") in ("member", "administrator", "creator"):
+            return True
+        if res.get("status") == "restricted" and res.get("is_member"):
+            return True
+        return False
+    except Exception as e:
+        print("gate: mother member check failed:", user_id, e, flush=True)
+        return True
+
+def _gate_exempt(user_id, chat_id):
+    """مالک و ادمین‌ها/سازنده همان گروه از دروازه معاف‌اند."""
+    if user_id is None:
+        return False
+    if is_owner(user_id):
+        return True
+    try:
+        r = api("getChatMember", chat_id=chat_id, user_id=user_id)
+        return (r.get("result") or {}).get("status") in ("administrator", "creator")
+    except Exception:
+        return False
+
+def _gate_restrict(chat_id, user_id):
+    try:
+        api("restrictChatMember", chat_id=chat_id, user_id=user_id,
+            permissions=_GATE_NO_SEND)
+        return True
+    except Exception as e:
+        print("gate: restrict failed (admin rights?):", chat_id, user_id, e, flush=True)
+        return False
+
+def _gate_unrestrict(chat_id, user_id):
+    try:
+        r = api("getChat", chat_id=chat_id)
+        perms = (r.get("result") or {}).get("permissions") or {
+            "can_send_messages": True, "can_send_audios": True,
+            "can_send_documents": True, "can_send_photos": True,
+            "can_send_videos": True, "can_send_video_notes": True,
+            "can_send_voice_notes": True, "can_send_polls": True,
+            "can_send_other_messages": True, "can_add_web_page_previews": True,
+            "can_invite_users": True}
+        api("restrictChatMember", chat_id=chat_id, user_id=user_id, permissions=perms)
+        return True
+    except Exception as e:
+        print("gate: unrestrict failed (admin rights?):", chat_id, user_id, e, flush=True)
+        return False
+
+def gate_enforce(chat_id, user, force_notice=False):
+    """اگه کاربر عضو گروه مادر نیست: محدودش کن و (با سقف زمانی) اطلاعیه بده.
+    True یعنی کاربر پشت دروازه‌ست. هیچ استثنایی بیرون پرتاب نمی‌شه."""
+    try:
+        uid = (user or {}).get("id")
+        if uid is None or user.get("is_bot"):
+            return False
+        if _gate_exempt(uid, chat_id):
+            return False
+        if _is_mother_member(uid):
+            return False
+        _gate_restrict(chat_id, uid)
+        key = (int(chat_id), int(uid))
+        now = time.time()
+        if not force_notice and now - _gate_notice_ts.get(key, 0) < 3600:
+            return True
+        _gate_notice_ts[key] = now
+        name = esc(user.get("first_name") or "دوست عزیز")
+        text = (f"سلام <a href=\"tg://user?id={uid}\">{name}</a> 🌿\n"
+                "همه گروه‌ها و کانال‌های ما <b>یه خانواده</b>‌ان و گروه «کار و زندگی در آلمان»، گروه مادر این خانواده‌ست.\n"
+                "برای اینکه بتونی اینجا پیام بذاری، اول عضو گروه مادر شو:\n\n"
+                "۱) روی دکمه «🏠 عضویت در گروه کار و زندگی در آلمان» بزن و عضو شو.\n"
+                "۲) بعد دکمه «✅ عضو شدم» رو بزن تا دسترسی‌ت باز بشه.")
+        rows = [[("🏠 عضویت در گروه کار و زندگی در آلمان", "url:" + MOTHER_LINK)],
+                [("✅ عضو شدم", f"gate:check:{uid}")]]
+        res = send(chat_id, text, kb(rows))
+        if res.get("ok"):
+            _gate_notices[key] = res["result"]["message_id"]
+        return True
+    except Exception as e:
+        print("gate: enforce failed:", chat_id, e, flush=True)
+        return False
+
 def is_group_member(user_id, chat_id=GROUP_CHAT_ID):
     try:
         r = api("getChatMember", chat_id=chat_id, user_id=user_id)
@@ -1444,6 +1556,35 @@ def handle_callback(state, cq):
     chat_id = cq["message"]["chat"]["id"]
     msg_id = cq["message"]["message_id"]
     data = cq.get("data", "")
+    if data.startswith("gate:check:"):
+        # دروازه خانواده: فقط خود کاربرِ پشت دروازه یا مالک/ادمین گروه حق
+        # زدن این دکمه رو داره. جواب کال‌بک این‌جا جدا داده می‌شه (با هشدار
+        # نمایشی) تا جواب عمومی پایین دوباره صدا زده نشه.
+        try:
+            target_uid = int(data.rsplit(":", 1)[1])
+        except Exception:
+            api("answerCallbackQuery", callback_query_id=cq["id"])
+            return
+        clicker_id = (cq.get("from") or {}).get("id")
+        if int(clicker_id or 0) != target_uid and not _gate_exempt(clicker_id, chat_id):
+            api("answerCallbackQuery", callback_query_id=cq["id"],
+                text="این دکمه برای شخص دیگری است 🌿", show_alert=True)
+            return
+        if _is_mother_member(target_uid):
+            _gate_unrestrict(chat_id, target_uid)
+            _gate_notices.pop((int(chat_id), int(target_uid)), None)
+            api("answerCallbackQuery", callback_query_id=cq["id"],
+                text="آفرین! عضویتت تأیید شد و دسترسی‌ت باز شد 🎉")
+            try:
+                api("deleteMessage", chat_id=chat_id, message_id=msg_id)
+            except Exception:
+                edit(chat_id, msg_id,
+                     "✅ عضویت در گروه مادر تأیید شد؛ حالا می‌تونی اینجا پیام بذاری. خوش اومدی 🌿")
+        else:
+            api("answerCallbackQuery", callback_query_id=cq["id"],
+                text="هنوز عضو گروه «کار و زندگی در آلمان» نشدی 🌱 اول عضو شو، بعد دوباره این دکمه رو بزن.",
+                show_alert=True)
+        return
     api("answerCallbackQuery", callback_query_id=cq["id"])
     sess = state["sessions"].get(str(chat_id))
     if data.startswith(("own:", "pub:", "rej:", "blk:", "unblk:", "gdeact:", "gact:")):
@@ -1835,6 +1976,18 @@ def handle_message(state, msg):
             return
         new_members = msg.get("new_chat_members") or []
         humans = [m for m in new_members if not m.get("is_bot")]
+        if int(chat["id"]) in GATED_GROUPS:
+            # دروازه خانواده: عضو تازه گروه دروازه‌دار اول باید عضو گروه
+            # مادر (@KarVaZendegiAlman) باشه؛ پیام‌های سرویس عضویت همیشه
+            # می‌رسن، حتی با حالت حریم خصوصی ربات.
+            for m in humans:
+                gate_enforce(chat["id"], m, force_notice=True)
+            # چک فرصت‌طلبانه روی پیام‌های عادی گروه (اگه ربات ببینتشون):
+            # هر کی هنوز عضو گروه مادر نیست، همون‌جا پشت دروازه می‌ره.
+            if not new_members:
+                sender = msg.get("from") or {}
+                if sender and not sender.get("is_bot"):
+                    gate_enforce(chat["id"], sender)
         if humans:
             g = find_group(chat["id"])
             if g and g.get("active"):
