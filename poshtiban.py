@@ -22,6 +22,7 @@ import re
 import ssl
 import subprocess
 import tarfile
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -855,6 +856,16 @@ def handle_message(state, msg):
 
 
 def main():
+    def _keep_awake():
+        # بیدار نگه‌داشتن سرویس (و لولو خرخره) روی رندر: هر ۱۰ دقیقه آدرس عمومی سرویس را صدا می‌زند
+        url = os.environ.get("RENDER_EXTERNAL_URL", "https://lolokhorkhore.onrender.com") + "/"
+        while True:
+            time.sleep(720)
+            try:
+                urllib.request.urlopen(url, timeout=30)
+            except Exception:
+                pass
+    threading.Thread(target=_keep_awake, daemon=True).start()
     state = load(STATE_F, {"offset": 0})
     if not isinstance(state, dict):
         state = {"offset": 0}
