@@ -22,6 +22,18 @@ def run_server():
     app.run(host='0.0.0.0', port=port)
 
 threading.Thread(target=run_server, daemon=True).start()
+
+def keep_awake():
+    # بیدار نگه‌داشتن سرویس رایگان رندر: هر ۱۰ دقیقه آدرس عمومی خودش را صدا می‌زند
+    url = os.environ.get("RENDER_EXTERNAL_URL", "https://lolokhorkhore.onrender.com") + "/"
+    while True:
+        time.sleep(600)
+        try:
+            urllib.request.urlopen(url, timeout=30)
+        except Exception:
+            pass
+
+threading.Thread(target=keep_awake, daemon=True).start()
 BASE = os.path.dirname(os.path.abspath(__file__))
 ENV = os.environ
 
