@@ -1183,13 +1183,10 @@ def send_category_card(chat_id, category, sess=None):
     if not fid:
         return
     try:
-        if sess is not None and sess.get("card_msg_id"):
-            api("editMessageMedia", chat_id=chat_id, message_id=sess["card_msg_id"],
-                media={"type": "photo", "media": fid, "caption": category})
-        else:
-            res = api("sendPhoto", chat_id=chat_id, photo=fid, caption=category)
-            if sess is not None and res.get("ok"):
-                sess["card_msg_id"] = res["result"]["message_id"]
+        # همیشه عکس تازه می‌فرستیم تا عکس بالای همه و سؤال مستقیم زیرش بیفته.
+        res = api("sendPhoto", chat_id=chat_id, photo=fid, caption=category)
+        if sess is not None and res.get("ok"):
+            sess["card_msg_id"] = res["result"]["message_id"]
     except Exception:
         pass
 
@@ -1341,10 +1338,18 @@ def handle_callback(state, cq):
                    "contact", "desc", "title", "model", "year", "mileage", "accident"):
             sess["data"].pop(_k, None)
         send_category_card(chat_id, sess["data"]["category"], sess)
+        # پیام فهرست دسته‌ها رو حذف می‌کنیم تا عکس بالا بمونه و سؤال مستقیم زیر عکس بیفته.
+        try:
+            api("deleteMessage", chat_id=chat_id, message_id=msg_id)
+        except Exception:
+            try:
+                edit(chat_id, msg_id, f"✅ {sess['data']['category']}")
+            except Exception:
+                pass
         if sess["data"]["category"] in DEAL_OPTIONS:
             sess["stage"] = "deal_type"
             opts = DEAL_OPTIONS[sess["data"]["category"]]
-            edit(chat_id, msg_id, f"برای <b>{sess['data']['category']}</b>، کدوم درسته؟",
+            send(chat_id, f"برای <b>{sess['data']['category']}</b>، کدوم درسته؟",
                  kb([[(label, f"deal:{key}")] for label, key in opts]))
         else:
             sess["stage"] = "form"
@@ -1366,6 +1371,7 @@ def handle_callback(state, cq):
         sess["data"]["ptype"] = "خانه (دربست)" if data == "ptype:house" else "آپارتمان"
         if data == "ptype:house":
             sess["data"].pop("floor", None)
+        edit(chat_id, msg_id, f"✅ {sess['data']['ptype']}")
         sess["stage"] = "form"
         sess["step"] = 0
         ask_question(chat_id, sess)
@@ -1388,12 +1394,15 @@ def handle_callback(state, cq):
         sess["data"]["deal_type"] = opts.get(data[5:], "")
         if sess["data"].get("category") in PTYPE_CATS:
             sess["stage"] = "ptype"
-            edit(chat_id, msg_id, "🏠 این ملک، <b>خانه (دربست)</b> هست یا <b>آپارتمان</b>؟",
+            # انتخاب ثبت و دکمه‌ها برداشته می‌شن؛ سؤال بعدی تازه و زیر عکس میاد.
+            edit(chat_id, msg_id, f"✅ {sess['data'].get('deal_type') or ''}")
+            send(chat_id, "🏠 این ملک، <b>خانه (دربست)</b> هست یا <b>آپارتمان</b>؟",
                  kb([[("🏠 خانه (دربست)", "ptype:house")],
                      [("🏢 آپارتمان", "ptype:apt")]]))
         else:
             sess["stage"] = "form"
             sess["step"] = 0
+            edit(chat_id, msg_id, f"✅ {sess['data'].get('deal_type') or ''}")
             ask_question(chat_id, sess)
     elif data in ("media_done", "media_none"):
         if sess and sess["stage"] == "media":
