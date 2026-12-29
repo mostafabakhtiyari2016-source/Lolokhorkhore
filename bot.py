@@ -1069,10 +1069,13 @@ def api(method, **params):
 def kb(rows):
     def btn(t, d):
         if isinstance(d, str) and d.startswith("url:"):
-            return {"text": t, "url": d[4:]}
+            return {"text": t, "url": d[4:], "style": "success"}
         b = {"text": t, "callback_data": d}
-        if d == "back":
+        # قانون رنگ ماهان: همه دکمه‌های انتخاب سبز؛ فقط برگشت و رد/مسدود قرمز می‌مونن تا چشم بگیرتشون.
+        if d == "back" or (isinstance(d, str) and d.startswith(("rej:", "blk:"))):
             b["style"] = "danger"
+        else:
+            b["style"] = "success"
         return b
     return {"inline_keyboard": [[btn(t, d) for t, d in row] for row in rows]}
 
