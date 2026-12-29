@@ -858,8 +858,6 @@ def publish_ad(ad):
     save(PUBLISHED_F, published)
     pending = load(PENDING_F, [])
     save(PENDING_F, [a for a in pending if a.get("code") != code])
-    if str(target) == str(GROUP_CHAT_ID):
-        refresh_group_banner()
     try:
         send(ad["user_id"],
              f"🎉 آگهی‌ات با کد <b>{code}</b> در گروه منتشر شد!\n{link}\n\n"
@@ -870,27 +868,6 @@ def publish_ad(ad):
     except Exception:
         pass
     return True, link
-
-def refresh_group_banner():
-    """بنر «گذاشتن فرم آگهی» همیشه آخرین پیام گروه کار و زندگی می‌مونه
-    (قانون ماهان 2026-12-29): نسخه قبلی پاک و یه نسخه تازه فرستاده می‌شه
-    تا آگهی‌های تازه بالای بنر بشینن. عمداً پین نمی‌شه، چون تلگرام بعد از
-    هر پین یه پیام سیستمی می‌فرسته و بنر دیگه آخرین پیام نمی‌مونه."""
-    try:
-        s = load_settings()
-        old = int(s.get("banner_msg_id") or 61)
-        res = api("copyMessage", chat_id=GROUP_CHAT_ID, from_chat_id=GROUP_CHAT_ID,
-                  message_id=old,
-                  reply_markup=kb([[("گذاشتن فرم آگهی", "url:https://t.me/KarVaZendegiBot")]]))
-        if res.get("ok"):
-            s["banner_msg_id"] = int(res["result"]["message_id"])
-            save_settings(s)
-            try:
-                api("deleteMessage", chat_id=GROUP_CHAT_ID, message_id=old)
-            except Exception:
-                pass
-    except Exception:
-        pass
 
 def auto_check(ad):
     """بررسی خودکار آگهی؛ لیست دلیل‌های نگه‌داشتن برمی‌گردونه (خالی = قبول)."""
@@ -1867,15 +1844,6 @@ def handle_message(state, msg):
                     send(chat["id"], WELCOME_GENERIC)
             else:
                 send(chat["id"], "جهت گذاشتن آگهی و تبلیغات وارد این آیدی شوید 👇\n@KarVaZendegiBot")
-        if int(chat["id"]) == GROUP_CHAT_ID:
-            # بنر فرم همیشه آخرین پیام گروه می‌مونه؛ پیام‌های خود ربات
-            # (از جمله کپی بنر) این رو دوباره صدا نمی‌زنن تا حلقه نشه.
-            try:
-                bot_uid = int((os.environ.get("BOT_TOKEN") or "0").split(":")[0])
-            except Exception:
-                bot_uid = 0
-            if int((msg.get("from") or {}).get("id") or 0) != bot_uid:
-                refresh_group_banner()
         return
     chat_id = chat["id"]
     sess = state["sessions"].get(str(chat_id))
