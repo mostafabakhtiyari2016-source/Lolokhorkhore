@@ -49,7 +49,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 ENV = os.environ
 
 
-TOKEN = ENV["BOT_TOKEN"]
+TOKEN = ENV["BOT_TOKEN"].strip()
 GROUP = "@" + ENV.get("GROUP_USERNAME", "KarVaZendegiAlman")
 API = f"https://api.telegram.org/bot{TOKEN}/"
 try:

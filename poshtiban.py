@@ -50,7 +50,7 @@ if "POSHTIBAN_TOKEN" not in ENV:
                     if k.strip() == "POSHTIBAN_TOKEN":
                         ENV["POSHTIBAN_TOKEN"] = v.strip()
 
-TOKEN = ENV["POSHTIBAN_TOKEN"]
+TOKEN = ENV["POSHTIBAN_TOKEN"].strip()
 API = f"https://api.telegram.org/bot{TOKEN}/"
 BERLIN = ZoneInfo("Europe/Berlin")
 
