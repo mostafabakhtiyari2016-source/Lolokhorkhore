@@ -1001,7 +1001,7 @@ def handle_owner_callback(cq, chat_id, msg_id, data):
         s["blacklist"] = [x for x in s.get("blacklist", []) if int(x) != uid]
         save_settings(s)
         edit(chat_id, msg_id, "♻️ کاربر از لیست سیاه خارج شد.",
-             kb([[("🚫 لیست سیاه", "own:blacklist"), ("🔙 پنل", "own:panel")]]))
+             kb([[("🚫 لیست سیاه", "own:blacklist")], [("🔙 پنل", "own:panel")]]))
         return
     if data.startswith(("pub:", "rej:", "blk:")):
         action, code = data.split(":", 1)
@@ -1223,7 +1223,7 @@ def show_summary(chat_id, sess, msg_id=None):
         lines.append("🎬 فیلم: دارد")
     text = ("🧾 <b>پیش‌نمایش آگهی‌ات:</b>\n\n" + "\n".join(lines) +
             "\n\nاگه درسته، دکمه ثبت رو بزن تا برای بررسی بره:")
-    markup = kb([[("✅ ثبت آگهی", "submit"), ("❌ لغو", "cancel")]])
+    markup = kb([[("✅ ثبت آگهی", "submit")], [("❌ لغو", "cancel")]])
     if msg_id:
         edit(chat_id, msg_id, text, markup)
     else:
