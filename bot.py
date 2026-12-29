@@ -23,13 +23,8 @@ def run_server():
 
 threading.Thread(target=run_server, daemon=True).start()
 BASE = os.path.dirname(os.path.abspath(__file__))
-ENV = {}
-with open(os.path.join(BASE, ".env")) as f:
-    for line in f:
-        line = line.strip()
-        if "=" in line and not line.startswith("#"):
-            k, v = line.split("=", 1)
-            ENV[k.strip()] = v.strip()
+ENV = os.environ
+
 
 TOKEN = ENV["BOT_TOKEN"]
 GROUP = "@" + ENV.get("GROUP_USERNAME", "KarVaZendegiAlman")
