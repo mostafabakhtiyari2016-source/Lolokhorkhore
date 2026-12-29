@@ -725,8 +725,10 @@ def publish_ad(ad):
     try:
         send(ad["user_id"],
              f"🎉 آگهی‌ات با کد <b>{code}</b> در گروه منتشر شد!\n{link}\n\n"
-             "وقتی فروخته یا اجاره داده شد، دکمه زیر رو بزن تا آگهی بسته بشه:",
-             kb([[("✅ فروخته شد / بسته شود", f"sold:{code}")]]))
+             "🔒 <b>یه نکته مهم:</b> هر وقت آگهی‌ت <b>فروخته شد، اجاره رفت یا به نتیجه رسید</b>، "
+             "حتماً دکمه زیر رو بزن. آگهی‌ت بسته می‌شه و <b>شماره تلفن و آیدی تلگرامت از روی آگهی "
+             "برداشته می‌شه</b> تا دیگه کسی برای اون آگهی مزاحمت نشه.",
+             kb([[("✅ فروخته شد / اجاره رفت — بستن آگهی", f"sold:{code}")]]))
     except Exception:
         pass
     return True, link
@@ -755,23 +757,34 @@ def auto_check(ad):
         if w.lower() in low:
             reasons.append("در متن آگهی کلمه یا عبارت ممنوع هست.")
             break
-    published = load(PUBLISHED_F, [])
-    now = int(time.time())
-    nt = norm_title(title)
-    if nt:
-        for p in published:
-            if p.get("user_id") == ad.get("user_id") \
-               and norm_title(p.get("title") or p.get("model") or "") == nt \
-               and now - int(p.get("ts") or 0) < 7 * 86400:
-                reasons.append("آگهی با همین عنوان در ۷ روز گذشته منتشر شده (تکراری).")
-                break
-    today = datetime.date.today().isoformat()
-    cnt = sum(1 for p in published
-              if p.get("user_id") == ad.get("user_id")
-              and datetime.datetime.fromtimestamp(int(p.get("ts") or 0)).date().isoformat() == today)
-    if cnt >= 3:
-        reasons.append("سقف روزانه ثبت آگهی پر شده (حداکثر ۳ آگهی در روز).")
     return reasons
+
+def ad_fingerprint(ad):
+    """اثر انگشت آگهی از مشخصات اصلیش؛ برای گرفتن آگهی تکراری، حتی با عنوان عوض‌شده."""
+    parts = []
+    # عنوان و توضیح عمداً توی اثر انگشت نیستن؛ متن آزادن و با عوض‌کردنشون
+    # نباید بشه همون آگهی رو دوباره گذاشت. مشخصات سخت ملاکن.
+    for k in ("category", "deal_type", "ptype", "city", "price", "area",
+              "size", "rooms", "model", "year", "mileage", "contact"):
+        parts.append(norm_title(str(ad.get(k) or "")))
+    return "|".join(parts)
+
+def find_duplicate(ad):
+    """اگه همین آگهی از همین کاربر همین حالا فعال یا توی صف بررسی باشه، برش می‌گردونه.
+
+    قانون ماهان: آگهی‌های مختلف نامحدودن، ولی یه آگهی فقط یه بار. تا وقتی
+    آگهی قبلی بازه (بسته/فروخته نشده) دوباره نمی‌شه گذاشتش."""
+    fp = ad_fingerprint(ad)
+    if not fp.replace("|", ""):
+        return None, None
+    for p in load(PUBLISHED_F, []):
+        if p.get("user_id") == ad.get("user_id") and p.get("status") == "published" \
+           and ad_fingerprint(p) == fp:
+            return p, "published"
+    for p in load(PENDING_F, []):
+        if p.get("user_id") == ad.get("user_id") and ad_fingerprint(p) == fp:
+            return p, "pending"
+    return None, None
 
 def ad_plain_text(ad):
     lines = [f"🏙 شهر: {ad.get('city')}", f"🗂 دسته: {ad.get('category')}"]
@@ -1437,6 +1450,20 @@ def handle_callback(state, cq):
                        "video": sess.get("media_video"),
                        "ts": int(time.time()), "status": "pending"})
             state["sessions"].pop(str(chat_id), None)
+            dup, dup_where = find_duplicate(ad)
+            if dup:
+                if dup_where == "published":
+                    edit(chat_id, msg_id,
+                         "⛔️ <b>این آگهی تکراریه.</b>\n\n"
+                         f"همین آگهی با کد <b>{dup.get('code')}</b> همین حالا توی گروه فعاله؛ "
+                         "هر آگهی فقط <b>یه بار</b> منتشر می‌شه و نمی‌شه دوباره گذاشتش.\n"
+                         "اگه فروخته یا اجاره رفته، اول با دکمه «بستن آگهی» ببندش؛ بعدش می‌تونی دوباره ثبتش کنی. 🌿")
+                else:
+                    edit(chat_id, msg_id,
+                         "⛔️ <b>این آگهی تکراریه.</b>\n\n"
+                         "همین آگهی همین حالا توی صف بررسیه و دوباره نمی‌شه ثبتش کرد. "
+                         "نتیجه بررسیش رو همینجا بهت خبر می‌دم. 🌿")
+                return
             reasons = auto_check(ad)
             if not reasons and load_settings().get("auto_publish", True):
                 ok, link = publish_ad(ad)
