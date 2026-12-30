@@ -566,7 +566,10 @@ def pin_gate_rescue(state, chat_id):
 
 def is_sensitive_action(data):
     """کارهای حساس پنل که PIN می‌خوان. تأیید/رد ساده آگهی (pub:/rej:) جزوشان نیست."""
-    return data == "own:toggle" or data.startswith(("unblk:", "gact:", "gdeact:", "blk:"))
+    return data == "own:toggle" or data.startswith(
+        ("unblk:", "gact:", "gdeact:", "blk:",
+         # روتین‌های خودکار: تاگل، اجرای فوری، توقف اضطراری، تنظیم محتوا و افزودن به صف.
+         "rt:tgl:", "rt:run:", "rt:stopall", "rt:resumeall", "rt:setup", "rt:add:"))
 
 def pin_gate(state, chat_id, msg_id, data):
     """دروازه PIN برای کارهای حساس؛ True یعنی کار انجام شود.
@@ -1039,6 +1042,7 @@ def panel_markup():
                [("📊 آمار", "own:stats")],
                [("📋 صف انتظار", "own:queue")],
                [("👥 گروه‌ها", "own:groups")],
+               [("🗓 روتین‌های خودکار", "rt:panel")],
                [("🚫 لیست سیاه", "own:blacklist")]])
 
 def show_groups(chat_id, msg_id=None):
@@ -1093,6 +1097,14 @@ def try_owner_claim(msg):
 
 def handle_owner_callback(cq, chat_id, msg_id, data):
     """همه دکمه‌های مدیریتی؛ قبل از رسیدن به اینجا آیدی مالک چک شده."""
+    if data.startswith("rt:"):
+        # دکمه‌های روتین‌های خودکار (routines.py) — خطاش هرگز پنل رو نمی‌خوابونه.
+        try:
+            import routines
+            routines.handle_callback(chat_id, msg_id, data)
+        except Exception as e:
+            print("routines callback failed:", e, flush=True)
+        return
     s = load_settings()
     if data == "own:toggle":
         s["auto_publish"] = not s.get("auto_publish", True)
@@ -1587,7 +1599,7 @@ def handle_callback(state, cq):
         return
     api("answerCallbackQuery", callback_query_id=cq["id"])
     sess = state["sessions"].get(str(chat_id))
-    if data.startswith(("own:", "pub:", "rej:", "blk:", "unblk:", "gdeact:", "gact:")):
+    if data.startswith(("own:", "pub:", "rej:", "blk:", "unblk:", "gdeact:", "gact:", "rt:")):
         # دکمه‌های مدیریتی: فقط مالکِ انسان واقعی (دیوار ۱)؛ تلاش بقیه —
         # از جمله هر رباتی با هر آیدی — بی‌جواب می‌مونه.
         # کارهای حساس اول از دروازه PIN رد می‌شن؛ اگه PIN لازم باشه کار نگه
@@ -1974,6 +1986,15 @@ def handle_message(state, msg):
             if is_owner_sender(msg.get("from"), msg):
                 activate_group(msg)
             return
+        if cmd == "/setstorage":
+            # وصل‌کردن «گروه انبار» روتین‌ها: فقط مالکِ انسان واقعی (دیوار ۱).
+            if is_owner_sender(msg.get("from"), msg):
+                try:
+                    import routines
+                    routines.set_storage(msg["chat"]["id"], msg["chat"].get("title") or "")
+                except Exception as e:
+                    print("routines setstorage failed:", e, flush=True)
+            return
         new_members = msg.get("new_chat_members") or []
         humans = [m for m in new_members if not m.get("is_bot")]
         if int(chat["id"]) in GATED_GROUPS:
@@ -2021,6 +2042,15 @@ def handle_message(state, msg):
         if is_owner_sender(msg.get("from"), msg):
             start_setpin(state, chat_id)
         return
+    if cmd == "/setupcontent":
+        # تنظیم محتوای هلاکویی (عکس + فایل‌های صوتی) برای روتین‌ها: فقط مالک.
+        if is_owner_sender(msg.get("from"), msg):
+            try:
+                import routines
+                routines.start_setup(chat_id)
+            except Exception as e:
+                print("routines setup failed:", e, flush=True)
+        return
     _flow = state.get("pin_flow") or {}
     if _flow and int(_flow.get("chat_id") or 0) == int(chat_id):
         if is_owner_sender(msg.get("from"), msg):
@@ -2048,11 +2078,26 @@ def handle_message(state, msg):
         else:
             state.pop("rescue_flow", None)
         return
-    if cmd in ("/panel", "/stats"):
+    # روتین‌ها: پیام‌های جریان تنظیم محتوا و فوروارد فرم/ویدیو از کانال
+    # همسریابی برای افزودن به صف چرخش (فقط مالکِ انسان واقعی؛ دیوار ۱).
+    if is_owner_sender(msg.get("from"), msg):
+        try:
+            import routines
+            if routines.handle_private_message(msg):
+                return
+        except Exception as e:
+            print("routines message hook failed:", e, flush=True)
+    if cmd in ("/panel", "/stats", "/routines"):
         # پنل و آمار: فقط مالکِ انسان واقعی (دیوار ۱)؛ برای بقیه بی‌جواب می‌مونه.
         if is_owner_sender(msg.get("from"), msg):
             if cmd == "/panel":
                 show_panel(chat_id)
+            elif cmd == "/routines":
+                try:
+                    import routines
+                    routines.show_panel(chat_id)
+                except Exception as e:
+                    print("routines panel failed:", e, flush=True)
             else:
                 send(chat_id, stats_text())
         return
@@ -2130,6 +2175,17 @@ def handle_message(state, msg):
 def main():
     state = load(STATE_F, {"offset": 0, "sessions": {}})
     print("bot started", GROUP, flush=True)
+    # ——— روتین‌های خودکار (فاز ۱ استقلال لولو) ———
+    # خطا در بالا اومدن روتین‌ها هرگز لولو رو نمی‌خوابونه؛ فقط لاگ می‌شه.
+    try:
+        import routines
+        routines.init({"api": api, "send": send, "edit": edit, "kb": kb,
+                       "esc": esc, "load_settings": load_settings,
+                       "is_owner_sender": is_owner_sender})
+        routines.start()
+        print("routines started alongside lulu", flush=True)
+    except Exception as e:
+        print("routines failed to start:", e, flush=True)
     while True:
         try:
             res = api("getUpdates", offset=state["offset"], timeout=50,
