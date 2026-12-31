@@ -5,8 +5,14 @@
 کارهایی که این ماژول خودش، سر ساعت و بدون نیاز به Muse انجام می‌ده:
   • چرخش همسریابی در @Hamsaryabi2023 — فرم، ویدیو، فرم، ویدیو، فرم، ویدیو
     از ساعت ۱۳:۰۰ با فاصله ~۳۰ دقیقه (کپی از پیام‌های خود کانال، صف چرخشی).
-  • نکته دکتر هلاکویی در @Hamsarrr — صبح ۰۹:۰۰ و بعدازظهر ۱۴:۳۰:
-    عکس + متن کامل + فایل صوتی، به نوبت از آرشیو.
+  • نکته دکتر هلاکویی در @Hamsarrr — دیگه سر ساعت نمی‌آد؛ فرمان مستقیم
+    مالک است (قانون نهایی ماهان، ۲۰۲۶-۱۲-۳۱): مالک فایل صوتی/ویس را با
+    کپشن «هلاکویی» یا «/هلاکویی» در چت خصوصی می‌فرستد و همان لحظه با
+    عکس ذخیره‌شده دکتر هلاکویی در گروه منتشر می‌شود. آرشیو و «اجرای
+    فوری» پنل سر جایشان هست.
+  • فرمان اسلش مالک: هر رسانه یا متن ساده‌ای در چت خصوصی که با «/»
+    شروع شود و دستور شناخته‌شده ربات نباشد، همان‌طور که هست در
+    @Hamsarrr منتشر می‌شود (کپشن تازه = متن بعد از اسلش).
   • سؤال گفت‌وگوی روزانه در @Hamsarrr — ساعت ۱۰:۰۰ از لیست سؤال‌ها.
   • نرخ ظهر طلا و ارز — ساعت ۱۲:۰۰ در @Hamburgih و @Werbung2024
     از منابع رایگان بدون کلید (پایین فایل).
@@ -43,8 +49,6 @@ FOOTER_HTML = ("<b>همه کانال‌ها و گروه‌های ما اینجا
 # ——— زمان‌بندی (Europe/Berlin) ———
 ROTATION_TIMES = ["13:00", "13:30", "14:00", "14:30", "15:00", "15:30"]
 ROTATION_KINDS = ["form", "video", "form", "video", "form", "video"]
-HOLAKOUEI_MORNING = "09:00"
-HOLAKOUEI_AFTERNOON = "14:30"
 QUESTION_TIME = "10:00"
 RATES_TIME = "12:00"
 REPORT_TIME = "21:00"
@@ -540,10 +544,7 @@ def _due_jobs(now):
     for i, (t, kind) in enumerate(zip(ROTATION_TIMES, ROTATION_KINDS)):
         jobs.append((f"rotation:{i}", t, "rotation",
                      (lambda k: lambda: run_rotation_item(k))(kind)))
-    jobs.append(("holakouei:morning", HOLAKOUEI_MORNING, "holakouei",
-                 lambda: run_holakouei("morning")))
-    jobs.append(("holakouei:afternoon", HOLAKOUEI_AFTERNOON, "holakouei",
-                 lambda: run_holakouei("afternoon")))
+    # هلاکویی عمداً این‌جا نیست: انتشارش فرمانی است (کپشن «هلاکویی»)، نه ساعتی.
     jobs.append(("question", QUESTION_TIME, "question", run_question))
     jobs.append(("rates", RATES_TIME, "rates", run_rates))
     jobs.append(("report", REPORT_TIME, None, run_daily_report))
@@ -626,6 +627,11 @@ def show_panel(chat_id, msg_id=None):
     total_audio = len(_archive())
     lines.append(f"\n🎙 محتوای هلاکویی: عکس {'✅' if content.get('photo_file_id') else '❌'} — "
                  f"فایل صوتی {have_audio} از {total_audio}")
+    lines.append("🌿 روش تازه هلاکویی (بدون ساعت ثابت): فایل صوتی یا ویس رو با کپشن «هلاکویی» "
+                 "یا «/هلاکویی» همین‌جا بفرست؛ همون لحظه با عکس دکتر هلاکویی توی گروه می‌آد و "
+                 "اگه توی کپشن متن نکته رو هم بنویسی، همون متن هم همراهش منتشر می‌شه. "
+                 "هر رسانه یا متن دیگه‌ای هم که با «/» شروع بشه و دستور ربات نباشه، "
+                 "همان‌طور که هست توی گروه گذاشته می‌شه.")
     lines.append(f"🏦 گروه انبار (حافظه دائمی): {'✅ وصل است' if st.get('storage_chat_id') else '❌ هنوز وصل نشده'}")
     lines.append(f"📋 صف چرخش: {len(st.get('forms', []))} فرم، {len(st.get('videos', []))} ویدیو")
     rows.append([("🎙 تنظیم محتوای هلاکویی (عکس و صداها)", "rt:setup")])
@@ -842,15 +848,165 @@ def _handle_forward(msg):
     return True
 
 
+# ——— فرمان مستقیم مالک (اسلش): انتشار فوری در گروه دوستیابی ———
+# قانون نهایی ماهان (۲۰۲۶-۱۲-۳۱): اسلش خودش علامت است. فقط مالک، فقط چت
+# خصوصی، و فقط وقتی جریان /setupcontent فعال نیست:
+#   • فایل صوتی/ویس/فایل صوتی با کپشن شامل «هلاکویی» (با یا بدون اسلش اول)
+#     → نکته هلاکویی: اول عکس ذخیره‌شده دکتر، بعد متن باقی‌مانده کپشن
+#     (اگه چیزی بماند)، بعد خود صدا.
+#   • هر رسانه دیگری که کپشنش با «/» شروع شود → همان‌طور که هست در گروه،
+#     با کپشن تازه‌ای که بعد از اسلش می‌ماند. اگه کپشن با «/هلاکویی» شروع
+#     شود ولی رسانه صدا نباشد، متن بعد از «هلاکویی» کپشن تازه است.
+#   • متن ساده‌ای که با «/» شروع شود و دستور شناخته‌شده ربات نباشد →
+#     متن بعد از اسلش در گروه منتشر می‌شود.
+# پیام غیرمالک یا چت گروهی با این قالب‌ها کاملاً نادیده گرفته می‌شود.
+KNOWN_COMMANDS = {
+    # دستورهای bot.py و routines.py (و پشتیبان، برای اشتباه‌نگرفتن):
+    "/start", "/new", "/panel", "/stats", "/routines", "/setupcontent",
+    "/setstorage", "/setpin", "/owner_setup", "/activate",
+    "/resetposhtiban", "/resetlulu", "/status", "/report",
+    "/restart", "/backup", "/restore",
+}
+
+_SEND_ASIS = {"photo": ("sendPhoto", "photo"), "video": ("sendVideo", "video"),
+              "audio": ("sendAudio", "audio"), "voice": ("sendVoice", "voice"),
+              "document": ("sendDocument", "document")}
+
+
+def _msg_media(msg):
+    """(نوع، file_id) رسانه پیام؛ (None, None) اگه پیام رسانه‌ای ندارد."""
+    if msg.get("audio"):
+        return "audio", msg["audio"]["file_id"]
+    if msg.get("voice"):
+        return "voice", msg["voice"]["file_id"]
+    doc = msg.get("document") or {}
+    if doc.get("file_id"):
+        if (doc.get("mime_type") or "").startswith("audio/"):
+            return "audio", doc["file_id"]
+        return "document", doc["file_id"]
+    if msg.get("video"):
+        return "video", msg["video"]["file_id"]
+    photos = msg.get("photo")
+    if photos:
+        return "photo", photos[-1]["file_id"]
+    return None, None
+
+
+def _holakouei_extra_text(caption):
+    """متن نکته از کپشن فرمان هلاکویی: اسلش اول و واژه‌های «دکتر/هلاکویی» حذف."""
+    t = (caption or "").strip()
+    if t.startswith("/"):
+        t = t[1:].lstrip()
+    for w in ("دکتر", "هلاکویی"):
+        t = t.replace(w, " ")
+    return " ".join(t.split()).strip(" :：-،")
+
+
+def _post_owner_holakouei(msg, kind, fid, caption):
+    chat_id = msg["chat"]["id"]
+    st = _ensure_state()
+    photo = (st.get("content") or {}).get("photo_file_id")
+    if not photo:
+        H["send"](chat_id,
+                  "🌿 عکس دکتر هلاکویی هنوز تنظیم نشده؛ اول دستور /setupcontent رو بزن و "
+                  "عکس رو بفرست تا نکته‌ها با عکس منتشر بشن.")
+        return True
+    extra = _holakouei_extra_text(caption)
+    try:
+        H["api"]("sendPhoto", chat_id=HAMSARRR, photo=photo,
+                 caption="🌿 نکته امروز دکتر هلاکویی 🌿")
+        if extra:
+            H["send"](HAMSARRR, H["esc"](extra) + "\n\n" + FOOTER_HTML)
+        if kind == "voice":
+            H["api"]("sendVoice", chat_id=HAMSARRR, voice=fid)
+        else:
+            H["api"]("sendAudio", chat_id=HAMSARRR, audio=fid,
+                     performer="دکتر فرهنگ هلاکویی")
+        _log(item="نکته هلاکویی با فرمان مستقیم مالک منتشر شد")
+        _save()
+        H["send"](chat_id, "✅ گذاشتم تو گروه دوستیابی")
+        return True
+    except Exception as e:
+        _log(error=f"انتشار نکته هلاکویی با فرمان مالک ناموفق بود ({str(e)[:120]})")
+        _save()
+        H["send"](chat_id, "❌ انتشار نکته هلاکویی ناموفق بود؛ دوباره تلاش کن.")
+        return True
+
+
+def _post_media_asis(msg, kind, fid, caption_text):
+    """انتشار همان رسانه در گروه، با کپشن تازه (خالی = بدون کپشن)."""
+    chat_id = msg["chat"]["id"]
+    method, field = _SEND_ASIS[kind]
+    params = {"chat_id": HAMSARRR, field: fid}
+    if caption_text:
+        params["caption"] = caption_text
+    try:
+        H["api"](method, **params)
+        _log(item="رسانه مالک با فرمان اسلش، همان‌طور که بود در گروه منتشر شد")
+        _save()
+        H["send"](chat_id, "✅ گذاشتم تو گروه دوستیابی")
+        return True
+    except Exception as e:
+        _log(error=f"انتشار رسانه مالک با فرمان اسلش ناموفق بود ({str(e)[:120]})")
+        _save()
+        H["send"](chat_id, "❌ انتشار در گروه ناموفق بود؛ دوباره تلاش کن.")
+        return True
+
+
+def _handle_owner_command(msg):
+    """فرمان اسلش مالک در چت خصوصی. True یعنی پیام مصرف شد."""
+    chat_id = msg["chat"]["id"]
+    oid = _owner_id()
+    sender = (msg.get("from") or {}).get("id")
+    if not oid or sender is None or int(sender) != int(oid):
+        return False
+    if (msg.get("chat") or {}).get("type") not in (None, "private"):
+        return False
+    kind, fid = _msg_media(msg)
+    caption = msg.get("caption") or ""
+    if kind:
+        if "هلاکویی" in caption and kind in ("audio", "voice"):
+            return _post_owner_holakouei(msg, kind, fid, caption)
+        if caption.startswith("/"):
+            body = caption[1:].lstrip()
+            first = body.split()[0] if body.split() else ""
+            if first == "هلاکویی":
+                # رسانه غیرصوتی با «/هلاکویی»: همان‌طور که هست، با متن باقی‌مانده.
+                return _post_media_asis(msg, kind, fid, body[len("هلاکویی"):].strip())
+            return _post_media_asis(msg, kind, fid, body)
+        return False
+    text = (msg.get("text") or "").strip()
+    if not text.startswith("/"):
+        return False
+    cmd = text.split()[0].split("@")[0].lower()
+    if cmd in KNOWN_COMMANDS:
+        return False
+    body = text[1:].strip()
+    if not body:
+        return False
+    try:
+        H["send"](HAMSARRR, H["esc"](body))
+        _log(item="متن مالک با فرمان اسلش در گروه منتشر شد")
+        _save()
+        H["send"](chat_id, "✅ گذاشتم تو گروه دوستیابی")
+        return True
+    except Exception as e:
+        _log(error=f"انتشار متن مالک با فرمان اسلش ناموفق بود ({str(e)[:120]})")
+        _save()
+        H["send"](chat_id, "❌ انتشار در گروه ناموفق بود؛ دوباره تلاش کن.")
+        return True
+
+
 def handle_private_message(msg):
-    """قلاب پیام خصوصی مالک (از bot.py صدا زده می‌شود): جریان تنظیم محتوا و
-    فورواردهای کانال همسریابی. True یعنی پیام مصرف شد."""
+    """قلاب پیام خصوصی مالک (از bot.py صدا زده می‌شود): جریان تنظیم محتوا،
+    فورواردهای کانال همسریابی و فرمان‌های مستقیم مالک (اسلش/هلاکویی).
+    True یعنی پیام مصرف شد."""
     chat_id = msg["chat"]["id"]
     if _setup_active(chat_id):
         return _handle_setup_message(msg)
     if msg.get("forward_from_chat"):
         return _handle_forward(msg)
-    return False
+    return _handle_owner_command(msg)
 
 
 # ——— گروه انبار ———
