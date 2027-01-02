@@ -551,6 +551,16 @@ def _due_jobs(now):
     return jobs
 
 
+# ——— جبران دیرهنگام (اصلاحیه ۲۰۲۷-۰۱-۰۲) ———
+# تا قبل از این اصلاحیه، هر کار فقط وقتی اجرا می‌شد که یک تیکِ زمان‌بند دقیقاً
+# داخل همان دقیقه می‌افتاد؛ پس اگه سرویس رایگان رندر خواب بود یا ری‌استارت
+# می‌شد، کار آن روز بی‌صدا و برای همیشه از دست می‌رفت (اتفاق ۱ و ۲ ژانویه
+# ۲۰۲۷: چرخش و نرخ ظهر هر دو روز نیامدند). حالا هر کار تا مهلتش در همان روز
+# جبران می‌شود، جبران در گزارش شب دیده می‌شود و مالک همان لحظه خبر می‌شود.
+CATCHUP_DEADLINE = {"rotation": "20:30", "question": "11:59",
+                    "rates": "15:00", "report": "23:59"}
+
+
 def _tick():
     st = _ensure_state()
     now = berlin_now()
@@ -558,11 +568,30 @@ def _tick():
     today = now.date().isoformat()
     if st["today"].get("date") != today:
         st["today"] = {"date": today, "items": [], "errors": []}
+        # مُهرهای روزهای قبل دیگر لازم نیستند؛ این‌طوری وضعیتِ ذخیره‌شده در
+        # پیام پین‌شده گروه انبار هم برای همیشه کوچک می‌ماند.
+        st["last_runs"] = {k: v for k, v in st.get("last_runs", {}).items()
+                           if str(v).startswith(today)}
         _save()
+    rotation_fired = False
     for key, at, routine, fn in _due_jobs(now):
         stamp = f"{today} {at}"
-        if hm != at or st["last_runs"].get(key) == stamp:
+        if st["last_runs"].get(key) == stamp or hm < at:
             continue
+        late = hm > at
+        if late and hm > CATCHUP_DEADLINE.get(routine or "report", "23:59"):
+            # مهلت جبران هم گذشته؛ مُهر می‌زنیم تا هر تیک دوباره تلاش نشود و
+            # ازدست‌رفتن کار در گزارش شب مالک دیده می‌شود.
+            st["last_runs"][key] = stamp
+            _log(error=f"کار ساعت {at} امروز از دست رفت (جبران هم دیر بود)")
+            _save()
+            continue
+        if routine == "rotation":
+            # در هر تیک فقط یک آیتم چرخش؛ ترتیب صف همیشه حفظ می‌شود و در
+            # روزهای سالم هم فقط یک اسلات سر دقیقه‌اش می‌رسد، پس فرقی نیست.
+            if rotation_fired:
+                continue
+            rotation_fired = True
         st["last_runs"][key] = stamp
         _save()
         if routine is None:
@@ -575,6 +604,16 @@ def _tick():
             continue
         try:
             fn()
+            if late:
+                _log(item=f"⏰ جبران دیرهنگام: {ROUTINE_LABELS.get(routine, key)} "
+                          f"ساعت {at} الان منتشر شد")
+                _save()
+                if st.get("catchup_notice_date") != today:
+                    st["catchup_notice_date"] = today
+                    _save()
+                    _notify_owner("⏰ لولو: امروز چند کار سر ساعتش نرسید (احتمالاً "
+                                  "سرویس خواب بوده)؛ دارم جبرانشون می‌کنم. "
+                                  "جزئیات توی گزارش ساعت ۲۱ می‌آد.")
         except Exception as e:
             print("routines: job failed:", key, e, flush=True)
             _log(error=f"خطای داخلی روتین {key}: {str(e)[:120]}")
