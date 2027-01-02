@@ -1,0 +1,58 @@
+# Keep-awake pinger for the «Lolokhorkhore» bot service on Render (free tier).
+#
+# Render's free tier spins the instance down after ~15 minutes without
+# inbound HTTP traffic, which made the bot miss its scheduled posts on
+# 2027-01-01/02. This workflow lives in Mahan's own GitHub repo and simply
+# requests the service URL every 10 minutes, so the instance never stays
+# idle long enough to spin down. No external pinger service, no secrets,
+# no tokens — just one anonymous HTTP GET.
+#
+# Install location in the repo: .github/workflows/keep-awake.yml
+# (scheduled workflows only run from the default branch).
+
+name: Keep Lolokhorkhore awake
+
+on:
+  schedule:
+    # Every 10 minutes, around the clock (UTC — GitHub cron is always UTC,
+    # and a relative interval like this needs no timezone conversion).
+    - cron: "*/10 * * * *"
+  # Allow a manual run from the Actions tab (useful right after installing,
+  # to confirm it works).
+  workflow_dispatch:
+
+# The job needs no access to the repo contents at all.
+permissions:
+  contents: read
+
+# Never let two pings pile up on top of each other.
+concurrency:
+  group: keep-awake
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    name: Ping the bot service
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Request the service URL (wakes it / keeps it awake)
+        # A failed ping must not fail the workflow or spam notifications:
+        # the step is allowed to fail quietly, and the next scheduled run
+        # 10 minutes later simply tries again.
+        continue-on-error: true
+        run: |
+          # --max-time 120: a cold (spun-down) instance can take up to a
+          # minute to boot before it answers; give it room.
+          # --retry 2: if the first attempt times out while the instance
+          # is still booting, retry — the retry itself is also traffic
+          # that counts as activity.
+          curl -sS \
+            --max-time 120 \
+            --retry 2 \
+            --retry-delay 20 \
+            --retry-max-time 240 \
+            -o /dev/null \
+            -w "HTTP %{http_code} in %{time_total}s\n" \
+            "https://lolokhorkhore.onrender.com/" \
+            || echo "Ping did not complete this time; next run will retry."
